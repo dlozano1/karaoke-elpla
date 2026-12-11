@@ -89,5 +89,26 @@ function _initTestDatabase() {
   ]);
   PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', ss.getId());
   _initDatabase();
-  return 'Base de proves creada: ' + ss.getUrl() + ' — ID: ' + ss.getId();
+  var msg = 'Base de proves creada: ' + ss.getUrl() + ' — ID: ' + ss.getId();
+  Logger.log(msg);
+  return msg;
+}
+
+/** Mostra la configuració actual (propietats del script) al registre. */
+function _mostrarConfiguracio() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('SPREADSHEET_ID');
+  var clau = props.getProperty('ADMIN_PASSWORD') ? 'CONFIGURADA' : 'NO CONFIGURADA';
+  Logger.log('SPREADSHEET_ID: ' + (id || '(no definit)'));
+  Logger.log('ADMIN_PASSWORD: ' + clau);
+  if (id) {
+    try {
+      var ss = SpreadsheetApp.openById(id);
+      Logger.log('Spreadsheet accessible: ' + ss.getName());
+      Logger.log('Pestanyes: ' + ss.getSheets().map(function (s) { return s.getName(); }).join(', '));
+    } catch (e) {
+      Logger.log('ERROR obrint el spreadsheet: ' + e);
+    }
+  }
+  return 'Configuració registrada al log (Execution log).';
 }
