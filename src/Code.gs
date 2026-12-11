@@ -27,8 +27,7 @@ function doGet(e) {
   template.view = view;
   return template.evaluate()
     .setTitle('KARAOKE · EL PLA')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.SAMEORIGIN);
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 /** Inclou fitxers HTML (estils i scripts compartits). */
