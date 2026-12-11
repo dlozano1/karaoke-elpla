@@ -61,7 +61,16 @@
   }
 
   function renderQr(publicUrl) {
-    var url = publicUrl || (window.location.origin + window.location.pathname);
+    var url = publicUrl;
+    if (!url) {
+      // Fallback: detectar si estem a userCodeAppPanel i fer servir la URL coneguda
+      var path = window.location.pathname;
+      if (path.indexOf('userCodeAppPanel') !== -1) {
+        url = 'https://script.google.com/macros/s/AKfycbwPbJvJpyNPyvr4VWSQBnyiXKreTpMRDwCe52R0l3NJQOv_NPjNiqSxxqIfHL7qIbd3Xw/exec';
+      } else {
+        url = window.location.origin + window.location.pathname;
+      }
+    }
     if (!url || url === qrRenderedFor) return;
     qrRenderedFor = url;
     try {

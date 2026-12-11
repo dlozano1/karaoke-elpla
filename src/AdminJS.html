@@ -443,7 +443,17 @@
     });
   });
   $('openScreenBtn').addEventListener('click', function () {
-    var baseUrl = (state && state.publicUrl) ? state.publicUrl : (window.location.origin + window.location.pathname);
+    var baseUrl = (state && state.publicUrl) ? state.publicUrl : '';
+    if (!baseUrl) {
+      // Fallback: detectar si estem a userCodeAppPanel i fer servir la URL coneguda
+      var path = window.location.pathname;
+      if (path.indexOf('userCodeAppPanel') !== -1) {
+        // Estem a l'editor: fer servir la URL del web app coneguda
+        baseUrl = 'https://script.google.com/macros/s/AKfycbwPbJvJpyNPyvr4VWSQBnyiXKreTpMRDwCe52R0l3NJQOv_NPjNiqSxxqIfHL7qIbd3Xw/exec';
+      } else {
+        baseUrl = window.location.origin + window.location.pathname;
+      }
+    }
     window.open(baseUrl + '?view=screen', '_blank');
   });
   $('showQrBtn').addEventListener('click', function () {
@@ -451,7 +461,16 @@
     var show = box.style.display === 'none';
     box.style.display = show ? 'block' : 'none';
     if (show) {
-      var url = $('publicUrlInput').value.trim() || (window.location.origin + window.location.pathname);
+      var url = $('publicUrlInput').value.trim();
+      if (!url) {
+        // Fallback: detectar si estem a userCodeAppPanel i fer servir la URL coneguda
+        var path = window.location.pathname;
+        if (path.indexOf('userCodeAppPanel') !== -1) {
+          url = 'https://script.google.com/macros/s/AKfycbwPbJvJpyNPyvr4VWSQBnyiXKreTpMRDwCe52R0l3NJQOv_NPjNiqSxxqIfHL7qIbd3Xw/exec';
+        } else {
+          url = window.location.origin + window.location.pathname;
+        }
+      }
       try {
         QRCode.renderToCanvas($('adminQrCanvas'), url || 'KARAOKE EL PLA', 4);
       } catch (err) {
