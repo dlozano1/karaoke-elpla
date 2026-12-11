@@ -187,9 +187,9 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
   font-weight: 800; font-size: 0.95rem;
 }
 .queue-info { min-width: 0; flex: 1; }
-.queue-info .q-title { font-weight: 700; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.queue-info .q-artist { font-size: 0.8rem; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.queue-info .q-singers { font-size: 0.78rem; color: #c4b5fd; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-info .q-title { display: block; font-weight: 700; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-info .q-artist { display: block; font-size: 0.8rem; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-info .q-singers { display: block; font-size: 0.78rem; color: #c4b5fd; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .empty-state {
   text-align: center; padding: 28px 16px; color: var(--text-dim);
@@ -529,12 +529,14 @@ body.screen-view { overflow: hidden; }
   font-weight: 900; color: var(--magenta);
   font-size: clamp(0.9rem, 1.6vw, 1.5rem); flex-shrink: 0;
 }
-.screen-next .sn-info { min-width: 0; }
+.screen-next .sn-info { display: block; min-width: 0; }
 .screen-next .sn-title {
+  display: block;
   font-weight: 700; font-size: clamp(0.9rem, 1.7vw, 1.6rem);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .screen-next .sn-meta {
+  display: block;
   font-size: clamp(0.7rem, 1.1vw, 1rem); color: var(--text-dim);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -549,8 +551,14 @@ body.screen-view { overflow: hidden; }
   flex-shrink: 0; display: flex; align-items: center; justify-content: center;
 }
 .screen-qr .qr-box canvas, .screen-qr .qr-box img { width: 100%; height: 100%; image-rendering: pixelated; }
-.screen-qr .qr-text { font-size: clamp(0.8rem, 1.4vw, 1.3rem); font-weight: 700; }
-.screen-qr .qr-text small { display: block; color: var(--text-dim); font-weight: 500; margin-top: 4px; }
+.screen-qr .qr-text {
+  min-width: 0; overflow-wrap: anywhere; word-break: break-word;
+  font-size: clamp(0.8rem, 1.4vw, 1.3rem); font-weight: 700;
+}
+.screen-qr .qr-text small {
+  display: block; color: var(--text-dim); font-weight: 500; margin-top: 4px;
+  overflow-wrap: anywhere; word-break: break-word;
+}
 .screen-closed-banner {
   display: none; align-items: center; justify-content: center; gap: 10px;
   background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.5);
