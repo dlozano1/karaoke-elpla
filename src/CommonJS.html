@@ -143,16 +143,19 @@ window.KPE = (function () {
     var jitter = opts.jitter || 0;
 
     function schedule() {
+      if (!running) return; // no reprogramar si s'ha aturat mentrestant
       var delay = intervalMs + (jitter ? Math.floor(Math.random() * jitter) : 0);
       timer = setTimeout(tick, delay);
     }
     function tick() {
-      if (document.hidden) { schedule(); return; }
-      if (!running) { fn().then(schedule, schedule); }
-      else { schedule(); }
+      timer = null;
+      if (!running) return; // aturat: no cridar fn() ni reprogramar
+      if (document.hidden) { schedule(); return; } // pestanya oculta: esperar
+      // Crida fn() i torna a programar el següent cicle (resolgui o no).
+      fn().then(schedule, schedule);
     }
     function start() {
-      if (timer) return;
+      if (running) return; // idempotent: evita doble arrencada
       running = true;
       fn().then(schedule, schedule);
     }

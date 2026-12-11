@@ -5,6 +5,9 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
 const { loadBackend, createTestDatabase, DEFAULT_TEST_CATALOG } = require('./harness');
 
 const PW = 'clau-proves-123';
@@ -637,6 +640,81 @@ test('la memòria cau de l\'estat públic s\'invalida en cada mutació', () => {
   signup(api, 1, 'Berta');
   const pub3 = api.call('getPublicState');
   assert.strictEqual(pub3.counts.pending, 2);
+});
+
+/* ================================================================== */
+/* Poller del client (CommonJS.html) — regressió del bug de polling  */
+/* ================================================================== */
+
+/** Carrega CommonJS.html en un context VM amb DOM i rellotge simulats. */
+function loadKpe() {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'CommonJS.html'), 'utf8');
+  const m = src.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(m, 'CommonJS.html ha de contenir un <script>');
+  const timers = new Map();
+  let seq = 0;
+  const sandbox = {
+    window: {},
+    document: {
+      hidden: false,
+      getElementById: function () { return null; },
+      addEventListener: function () {}
+    },
+    setTimeout: function (fn, delay) { const id = ++seq; timers.set(id, fn); return id; },
+    clearTimeout: function (id) { timers.delete(id); }
+  };
+  vm.runInNewContext(m[1], sandbox);
+  return { KPE: sandbox.window.KPE, timers };
+}
+
+/** Simula un tick del rellotge: executa el timer pendent (si n'hi ha). */
+function firePending(timers) {
+  const entries = [...timers.entries()];
+  timers.clear();
+  for (const [, fn] of entries) fn();
+}
+
+test('el poller crida fn() contínuament (regressió: només un cop)', () => {
+  const { KPE, timers } = loadKpe();
+  let calls = 0;
+  const fn = function () { calls++; return { then: function (ok) { ok(); } }; };
+  const poller = KPE.createPoller(fn, 5000);
+  poller.start();
+  assert.strictEqual(calls, 1, 'start() ha de cridar fn() immediatament');
+  firePending(timers); // tick 1
+  assert.strictEqual(calls, 2, 'el tick ha de tornar a cridar fn()');
+  firePending(timers); // tick 2
+  assert.strictEqual(calls, 3, 'el poller ha de seguir cridant fn()');
+  poller.stop();
+  firePending(timers); // no hi ha cap timer pendent
+  assert.strictEqual(calls, 3, 'stop() no ha de programar més ticks');
+});
+
+test('el poller no crida fn() quan la pestanya està oculta', () => {
+  // Carrega CommonJS amb document.hidden = true des de l'inici:
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'CommonJS.html'), 'utf8');
+  const m = src.match(/<script>([\s\S]*?)<\/script>/);
+  const timers = new Map();
+  let seq = 0;
+  const sandbox = {
+    window: {},
+    document: {
+      hidden: true,
+      getElementById: function () { return null; },
+      addEventListener: function () {}
+    },
+    setTimeout: function (fn, delay) { const id = ++seq; timers.set(id, fn); return id; },
+    clearTimeout: function (id) { timers.delete(id); }
+  };
+  vm.runInNewContext(m[1], sandbox);
+  let calls = 0;
+  const fn = function () { calls++; return { then: function (ok) { ok(); } }; };
+  sandbox.window.KPE.createPoller(fn, 5000).start();
+  assert.strictEqual(calls, 1, 'start() crida fn() un cop');
+  firePending(timers); // tick amb document.hidden = true
+  assert.strictEqual(calls, 1, 'amb la pestanya oculta no ha de cridar fn()');
+  firePending(timers); // reprogramat: encara oculta
+  assert.strictEqual(calls, 1, 'continua en pausa mentre la pestanya sigui oculta');
 });
 
 /* ================================================================== */
