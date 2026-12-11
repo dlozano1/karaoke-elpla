@@ -1,0 +1,100 @@
+/**
+ * Index.html — Vista pública dels participants (mobile-first).
+ */
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="KARAOKE · EL PLA — Institut Pla de l'Estany. Apunta't a cantar!">
+  <title>KARAOKE · EL PLA — Institut Pla de l'Estany</title>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <a class="skip-link" href="#catalog">Vés al catàleg de cançons</a>
+  <div id="connIndicator" class="conn-indicator" role="status">⚠ Connexió perduda — es mostra l'últim estat vàlid</div>
+
+  <header class="app-header">
+    <div class="app-logo" aria-hidden="true">🎤</div>
+    <div class="app-title">
+      <h1>KARAOKE · EL PLA</h1>
+      <p>Institut Pla de l'Estany</p>
+    </div>
+    <div class="header-badges">
+      <span class="badge" id="openBadge"><span class="dot" aria-hidden="true"></span><span id="openBadgeText">Karaoke actiu</span></span>
+      <span class="badge-session" id="sessionBadge">Sessió: —</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Cançó actual -->
+    <section class="now-playing" id="nowPlaying" aria-live="polite" aria-label="Cançó que sona ara">
+      <div class="loading-wrap"><div class="spinner" aria-hidden="true"></div>Carregant…</div>
+    </section>
+
+    <!-- Properes cançons -->
+    <section aria-label="Properes cançons">
+      <h2 class="section-title"><span class="icon" aria-hidden="true">⏭️</span> Properes cançons</h2>
+      <ol class="queue-list" id="nextList">
+        <li class="empty-state">Encara no hi ha inscripcions a la cua. Signa el primer!</li>
+      </ol>
+    </section>
+
+    <!-- Catàleg -->
+    <section id="catalog" aria-label="Catàleg de cançons">
+      <h2 class="section-title">
+        <span class="icon" aria-hidden="true">🎵</span> Catàleg de cançons
+        <span class="count" id="catalogCount"></span>
+      </h2>
+
+      <div class="catalog-toolbar">
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <label class="sr-only" for="searchInput">Cerca per artista o títol</label>
+          <input type="search" id="searchInput" class="input" placeholder="Cerca artista o cançó…" autocomplete="off">
+        </div>
+        <label class="sr-only" for="artistFilter">Filtre alfabètic per artista</label>
+        <select id="artistFilter" class="select">
+          <option value="">Tots els artistes</option>
+        </select>
+        <label class="sr-only" for="sortSelect">Ordenar per</label>
+        <select id="sortSelect" class="select">
+          <option value="artist">Ordena: artista</option>
+          <option value="title">Ordena: títol</option>
+        </select>
+        <button type="button" class="btn btn-ghost btn-sm" id="clearFilters">Neteja filtres</button>
+      </div>
+
+      <p class="catalog-meta" id="catalogMeta" aria-live="polite"></p>
+      <ul class="song-grid" id="songGrid"></ul>
+      <div class="load-more-wrap">
+        <button type="button" class="btn btn-ghost" id="loadMore" style="display:none">Carrega més cançons</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal d'inscripció -->
+  <div class="modal-overlay" id="signupModal" role="dialog" aria-modal="true" aria-labelledby="signupTitle" aria-hidden="true">
+    <div class="modal">
+      <h3 id="signupTitle">Apunta't a cantar!</h3>
+      <p class="modal-artist" id="signupSongInfo">—</p>
+      <form id="signupForm" novalidate>
+        <label for="participantsInput">Qui cantarà? <span aria-hidden="true">*</span></label>
+        <input type="text" id="participantsInput" class="input" maxlength="120" required
+               placeholder="El teu nom, sobrenom o noms del grup" autocomplete="name">
+        <p class="hint">⚠️ El nom es mostrarà a la cua pública i a la pantalla de projecció. Pots inscriure't tu sol/a o amb duet o grup.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="signupCancel">Cancel·la</button>
+          <button type="submit" class="btn btn-primary" id="signupSubmit">🎤 Apunta'm a cantar!</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-wrap" aria-live="polite"></div>
+
+  <?!= include('CommonJS'); ?>
+  <?!= include('PublicJS'); ?>
+</body>
+</html>

@@ -1,0 +1,501 @@
+/**
+ * AdminJS.html — Lògica de la zona d'administració.
+ * La contrasenya es demana al servidor (mai incrustada al client).
+ */
+<script>
+(function () {
+  'use strict';
+
+  var password = sessionStorage.getItem('kpe_admin_pw') || '';
+  var state = null;
+  var catalog = [];
+  var expectedCurrentId = '';
+  var nextOpBusy = false;
+  var editingId = null;
+  var manualSongId = null;
+  var deleteSessionId = null;
+  var dragSrcId = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  /* ---- Autenticació ---- */
+  function doLogin(pw) {
+    return KPE.callServer('_adminLogin', [pw], { maxAttempts: 1 }).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || 'Error d\'autenticació');
+      password = pw;
+      sessionStorage.setItem('kpe_admin_pw', pw);
+      $('loginView').style.display = 'none';
+      $('adminView').style.display = 'block';
+      startAdmin();
+    });
+  }
+
+  $('loginForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var pw = $('passwordInput').value;
+    if (!pw) return;
+    $('loginBtn').disabled = true;
+    $('loginError').textContent = '';
+    doLogin(pw).catch(function (err) {
+      $('loginError').textContent = err.message || 'Error d\'autenticació';
+      $('loginBtn').disabled = false;
+    });
+  });
+
+  $('logoutBtn').addEventListener('click', function () {
+    sessionStorage.removeItem('kpe_admin_pw');
+    password = '';
+    if (adminPoller) adminPoller.stop();
+    $('adminView').style.display = 'none';
+    $('loginView').style.display = 'flex';
+    $('passwordInput').value = '';
+  });
+
+  /* ---- Arrencada ---- */
+  if (password) {
+    doLogin(password).catch(function () {
+      sessionStorage.removeItem('kpe_admin_pw');
+      password = '';
+    });
+  }
+
+  /* ---- Estat i polling ---- */
+  var adminPoller = null;
+  function startAdmin() {
+    loadCatalogOnce();
+    refreshAdminState();
+    adminPoller = KPE.createPoller(refreshAdminState, 5000);
+    adminPoller.start();
+    setInterval(updateElapsed, 1000);
+  }
+
+  function refreshAdminState() {
+    return KPE.callServer('_adminGetState', [password], { maxAttempts: 2 }).then(function (res) {
+      if (!res || !res.ok) {
+        if (res && res.code === 'UNAUTHORIZED') { $('logoutBtn').click(); }
+        return;
+      }
+      state = res;
+      expectedCurrentId = res.current ? res.current.id : '';
+      renderAll();
+    }).catch(function () { /* manté l'últim estat */ });
+  }
+
+  function loadCatalogOnce() {
+    KPE.callServer('getCatalog', [], { maxAttempts: 2 }).then(function (res) {
+      if (res && res.ok) catalog = res.songs || [];
+    }).catch(function () { /* no bloqueja */ });
+  }
+
+  /* ---- Renderitzat ---- */
+  function renderAll() {
+    if (!state) return;
+    $('adminSessionName').textContent = 'Sessió: ' + (state.sessionName || '—');
+    $('statTotal').textContent = state.counts.total;
+    $('statPending').textContent = state.counts.pending;
+    $('statCompleted').textContent = state.counts.completed;
+    $('statCancelled').textContent = state.counts.cancelled;
+    $('statCatalog').textContent = state.counts.catalog >= 0 ? state.counts.catalog : '—';
+    $('statOpen').textContent = state.open ? 'Obertes' : 'Tancades';
+    $('adminOpenBadge').className = 'badge' + (state.open ? '' : ' closed');
+    $('adminOpenText').textContent = state.open ? 'Inscripcions obertes' : 'Inscripcions tancades';
+    $('openSwitch').checked = state.open;
+
+    renderCurrent();
+    renderQueue();
+    renderHistory();
+    renderSessions();
+
+    if (!$('sessionNameInput').matches(':focus')) $('sessionNameInput').value = state.sessionName || '';
+    if (!$('karaokeNameInput').matches(':focus')) $('karaokeNameInput').value = state.karaokeName || '';
+    if (!$('centerNameInput').matches(':focus')) $('centerNameInput').value = state.centerName || '';
+    if (!$('intervalInput').matches(':focus')) $('intervalInput').value = state.interval || 10;
+    if (!$('publicUrlInput').matches(':focus')) $('publicUrlInput').value = state.publicUrl || '';
+  }
+
+  function renderCurrent() {
+    var c = state.current;
+    if (c) {
+      $('currentTitle').textContent = c.title;
+      $('currentMeta').textContent = c.artist + ' · 🎤 ' + c.participants + ' · inici ' + KPE.formatTime(c.startedAt);
+      $('nextSongBtn').textContent = '▶ SEGÜENT CANÇÓ';
+    } else {
+      $('currentTitle').textContent = 'Cap cançó sonant';
+      $('currentMeta').textContent = state.counts.pending > 0
+        ? 'Hi ha ' + state.counts.pending + ' cançons a la cua. Premeu per iniciar.'
+        : 'La cua està buida.';
+      $('nextSongBtn').textContent = '▶ INICIAR KARAOKE';
+    }
+    updateElapsed();
+  }
+
+  function updateElapsed() {
+    if (state && state.current) {
+      $('currentElapsed').textContent = KPE.formatElapsed(state.current.startedAt);
+    } else {
+      $('currentElapsed').textContent = '0:00';
+    }
+  }
+
+  function renderQueue() {
+    var list = $('queueList');
+    var pending = state.pending || [];
+    if (!pending.length) {
+      list.innerHTML = '<div class="empty-state">La cua està buida. Afegeix una inscripció manual o espera participants.</div>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < pending.length; i++) {
+      var r = pending[i];
+      html +=
+        '<div class="admin-queue-item" draggable="true" data-id="' + KPE.escapeHtml(r.id) + '">' +
+          '<span class="queue-pos">' + (i + 1) + '</span>' +
+          '<span class="aq-info">' +
+            '<span class="q-title">' + KPE.escapeHtml(r.title) + '</span>' +
+            '<span class="q-sub">' + KPE.escapeHtml(r.artist) + ' · 🎤 ' + KPE.escapeHtml(r.participants) + ' · ' + KPE.formatTime(r.dataInscripcio) + '</span>' +
+          '</span>' +
+          '<span class="aq-controls">' +
+            '<button type="button" class="btn btn-ghost btn-icon" data-act="top" data-id="' + KPE.escapeHtml(r.id) + '" aria-label="Moure al principi" title="Al principi"' + (i === 0 ? ' disabled' : '') + '>⤒</button>' +
+            '<button type="button" class="btn btn-ghost btn-icon" data-act="up" data-id="' + KPE.escapeHtml(r.id) + '" aria-label="Pujar posició" title="Pujar"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+            '<button type="button" class="btn btn-ghost btn-icon" data-act="down" data-id="' + KPE.escapeHtml(r.id) + '" aria-label="Baixar posició" title="Baixar"' + (i === pending.length - 1 ? ' disabled' : '') + '>↓</button>' +
+            '<button type="button" class="btn btn-ghost btn-icon" data-act="bottom" data-id="' + KPE.escapeHtml(r.id) + '" aria-label="Moure al final" title="Al final"' + (i === pending.length - 1 ? ' disabled' : '') + '>⤓</button>' +
+          '</span>' +
+          '<span class="aq-actions">' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-act="edit" data-id="' + KPE.escapeHtml(r.id) + '">✏️ Editar</button>' +
+            '<button type="button" class="btn btn-danger btn-sm" data-act="cancel" data-id="' + KPE.escapeHtml(r.id) + '">🗑️ Cancel·lar</button>' +
+          '</span>' +
+        '</div>';
+    }
+    list.innerHTML = html;
+    bindDragAndDrop();
+  }
+
+  function renderHistory() {
+    var statusF = $('histStatus').value;
+    var partF = KPE.normalize($('histParticipant').value);
+    var rows = (state.all || []).filter(function (r) {
+      if (statusF && r.status !== statusF) return false;
+      if (partF && KPE.normalize(r.participants).indexOf(partF) === -1) return false;
+      return true;
+    });
+    var list = $('historyList');
+    if (!rows.length) {
+      list.innerHTML = '<div class="empty-state">No hi ha inscripcions amb aquests filtres.</div>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      html +=
+        '<div class="admin-queue-item" style="cursor:default">' +
+          '<span class="aq-info">' +
+            '<span class="q-title">' + KPE.escapeHtml(r.title) + ' <span class="status-pill ' + KPE.escapeHtml(r.status) + '">' + KPE.escapeHtml(r.status) + '</span></span>' +
+            '<span class="q-sub">' + KPE.escapeHtml(r.artist) + ' · 🎤 ' + KPE.escapeHtml(r.participants) + ' · ' + KPE.formatDateTime(r.dataInscripcio) +
+            (r.horaInici ? ' · inici ' + KPE.formatTime(r.horaInici) : '') +
+            (r.horaFinal ? ' · fi ' + KPE.formatTime(r.horaFinal) : '') + '</span>' +
+          '</span>' +
+        '</div>';
+    }
+    list.innerHTML = html;
+  }
+
+  function renderSessions() {
+    KPE.callServer('_adminListSessions', [password], { maxAttempts: 1 }).then(function (res) {
+      if (!res || !res.ok) return;
+      var sessions = res.sessions || [];
+      var html = '<p style="font-size:0.78rem;color:var(--text-dim);margin-bottom:8px">Sessions registrades:</p>';
+      for (var i = 0; i < sessions.length; i++) {
+        var s = sessions[i];
+        var isActive = s.status === 'ACTIVA';
+        html +=
+          '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--card-border)">' +
+            '<span style="flex:1;min-width:0;font-size:0.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+              KPE.escapeHtml(s.name) + ' <span class="status-pill ' + (isActive ? 'SONANT' : 'COMPLETADA') + '">' + KPE.escapeHtml(s.status) + '</span>' +
+            '</span>' +
+            (isActive ? '' : '<button type="button" class="btn btn-danger btn-sm" data-del-session="' + KPE.escapeHtml(s.id) + '" data-del-name="' + KPE.escapeHtml(s.name) + '">🗑️</button>') +
+          '</div>';
+      }
+      $('sessionsList').innerHTML = html;
+    }).catch(function () { /* ignore */ });
+  }
+
+  /* ---- Següent cançó ---- */
+  $('nextSongBtn').addEventListener('click', function () {
+    if (nextOpBusy) return;
+    nextOpBusy = true;
+    var btn = $('nextSongBtn');
+    btn.disabled = true;
+    var opId = KPE.newRequestId();
+    KPE.callServer('_adminNextSong', [password, expectedCurrentId, opId], { maxAttempts: 1 })
+      .then(function (res) {
+        nextOpBusy = false;
+        btn.disabled = false;
+        if (!res || !res.ok) {
+          KPE.toast((res && res.error) || 'Error en canviar de cançó.', 'error');
+          refreshAdminState();
+          return;
+        }
+        if (res.warning) KPE.toast(res.warning, 'info', 6000);
+        else KPE.toast('Cançó següent!', 'success');
+        refreshAdminState();
+      })
+      .catch(function (err) {
+        nextOpBusy = false;
+        btn.disabled = false;
+        KPE.toast('Error: ' + (err.message || 'connexió'), 'error');
+      });
+  });
+
+  /* ---- Accions de la cua ---- */
+  $('queueList').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-act]');
+    if (!btn || btn.disabled) return;
+    var act = btn.getAttribute('data-act');
+    var id = btn.getAttribute('data-id');
+    if (act === 'edit') { openEdit(id); return; }
+    if (act === 'cancel') {
+      if (!confirm('Cancel·lar aquesta inscripció?')) return;
+      KPE.callServer('_adminCancelInscription', [password, id]).then(function (res) {
+        KPE.toast(res && res.ok ? 'Inscripció cancel·lada.' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+        refreshAdminState();
+      });
+      return;
+    }
+    KPE.callServer('_adminMoveInscription', [password, id, act]).then(function (res) {
+      if (!res || !res.ok) KPE.toast((res && res.error) || 'Error en moure.', 'error');
+      refreshAdminState();
+    });
+  });
+
+  /* ---- Drag and drop ---- */
+  function bindDragAndDrop() {
+    var items = $('queueList').querySelectorAll('.admin-queue-item[draggable]');
+    items.forEach(function (item) {
+      item.addEventListener('dragstart', function (e) {
+        dragSrcId = item.getAttribute('data-id');
+        item.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', dragSrcId); } catch (err) { /* ignore */ }
+      });
+      item.addEventListener('dragend', function () {
+        item.classList.remove('dragging');
+        dragSrcId = null;
+      });
+      item.addEventListener('dragover', function (e) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+      });
+      item.addEventListener('drop', function (e) {
+        e.preventDefault();
+        var targetId = item.getAttribute('data-id');
+        if (!dragSrcId || dragSrcId === targetId) return;
+        var ids = (state.pending || []).map(function (r) { return r.id; });
+        var from = ids.indexOf(dragSrcId);
+        var to = ids.indexOf(targetId);
+        if (from === -1 || to === -1) return;
+        ids.splice(to, 0, ids.splice(from, 1)[0]);
+        KPE.callServer('_adminReorderQueue', [password, ids]).then(function (res) {
+          if (!res || !res.ok) KPE.toast((res && res.error) || 'Error en reordenar.', 'error');
+          refreshAdminState();
+        });
+      });
+    });
+  }
+
+  /* ---- Editar participants ---- */
+  function openEdit(id) {
+    var row = null;
+    var all = (state.pending || []).concat(state.completed || [], state.cancelled || []);
+    for (var i = 0; i < all.length; i++) { if (all[i].id === id) { row = all[i]; break; } }
+    if (!row) return;
+    editingId = id;
+    $('editSongInfo').textContent = row.title + ' — ' + row.artist;
+    $('editParticipants').value = row.participants;
+    KPE.openModal('editModal');
+  }
+  $('editSubmit').addEventListener('click', function () {
+    var val = $('editParticipants').value.replace(/\s+/g, ' ').trim();
+    if (val.length < 2) { KPE.toast('El nom ha de tenir almenys 2 caràcters.', 'error'); return; }
+    KPE.callServer('_adminUpdateParticipants', [password, editingId, val]).then(function (res) {
+      KPE.toast(res && res.ok ? 'Actualitzat.' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+      if (res && res.ok) KPE.closeModal('editModal');
+      refreshAdminState();
+    });
+  });
+  $('editCancel').addEventListener('click', function () { KPE.closeModal('editModal'); });
+
+  /* ---- Inscripció manual ---- */
+  $('addManualBtn').addEventListener('click', function () {
+    manualSongId = null;
+    $('manualSearch').value = '';
+    $('manualParticipants').value = '';
+    renderManualSongs('');
+    KPE.openModal('manualModal');
+  });
+  $('manualSearch').addEventListener('input', function () {
+    renderManualSongs($('manualSearch').value);
+  });
+  function renderManualSongs(query) {
+    var q = KPE.normalize(query);
+    var matches = catalog.filter(function (s) {
+      return !q || KPE.normalize(s.artist).indexOf(q) !== -1 || KPE.normalize(s.title).indexOf(q) !== -1;
+    }).slice(0, 40);
+    var html = '';
+    for (var i = 0; i < matches.length; i++) {
+      var s = matches[i];
+      var sel = s.id === manualSongId;
+      html +=
+        '<button type="button" class="btn btn-sm btn-block" data-manual-song="' + KPE.escapeHtml(s.id) + '" ' +
+        'style="justify-content:flex-start;text-align:left;margin-bottom:6px;' +
+        (sel ? 'background:var(--grad-main);color:#fff' : 'background:var(--card);border:1px solid var(--card-border)') + '">' +
+        '<strong>' + KPE.escapeHtml(s.title) + '</strong>&nbsp;— ' + KPE.escapeHtml(s.artist) + '</button>';
+    }
+    if (!html) html = '<p class="empty-state">Sense resultats.</p>';
+    $('manualSongList').innerHTML = html;
+  }
+  $('manualSongList').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-manual-song]');
+    if (!btn) return;
+    manualSongId = btn.getAttribute('data-manual-song');
+    renderManualSongs($('manualSearch').value);
+  });
+  $('manualSubmit').addEventListener('click', function () {
+    if (!manualSongId) { KPE.toast('Selecciona una cançó.', 'error'); return; }
+    var val = $('manualParticipants').value.replace(/\s+/g, ' ').trim();
+    if (val.length < 2) { KPE.toast('Escriu els participants.', 'error'); return; }
+    KPE.callServer('_adminAddInscription', [password, manualSongId, val]).then(function (res) {
+      KPE.toast(res && res.ok ? 'Inscripció afegida.' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+      if (res && res.ok) KPE.closeModal('manualModal');
+      refreshAdminState();
+    });
+  });
+  $('manualCancel').addEventListener('click', function () { KPE.closeModal('manualModal'); });
+
+  /* ---- Historial ---- */
+  $('histStatus').addEventListener('change', renderHistory);
+  $('histParticipant').addEventListener('input', function () {
+    clearTimeout(window.__histT);
+    window.__histT = setTimeout(renderHistory, 200);
+  });
+  $('exportCsvBtn').addEventListener('click', function () {
+    KPE.callServer('_adminExportCsv', [password, {
+      status: $('histStatus').value,
+      participant: $('histParticipant').value
+    }]).then(function (res) {
+      if (!res || !res.ok) { KPE.toast((res && res.error) || 'Error en exportar.', 'error'); return; }
+      var blob = new Blob(['\uFEFF' + res.csv], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'karaoke_elpla_' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+      KPE.toast('CSV exportat (' + res.count + ' files).', 'success');
+    });
+  });
+
+  /* ---- Configuració ---- */
+  $('openSwitch').addEventListener('change', function () {
+    var open = $('openSwitch').checked;
+    KPE.callServer('_adminSetInscriptionsOpen', [password, open]).then(function (res) {
+      KPE.toast(res && res.ok ? (open ? 'Inscripcions obertes.' : 'Inscripcions tancades.') : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+      refreshAdminState();
+    });
+  });
+  $('refreshCatalogBtn').addEventListener('click', function () {
+    KPE.callServer('_adminRefreshCatalog', [password]).then(function (res) {
+      KPE.toast(res && res.ok ? 'Catàleg actualitzat: ' + res.total + ' cançons.' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+      loadCatalogOnce();
+    });
+  });
+  $('renameSessionBtn').addEventListener('click', function () {
+    KPE.callServer('_adminRenameSession', [password, $('sessionNameInput').value]).then(function (res) {
+      KPE.toast(res && res.ok ? 'Nom de sessió actualitzat.' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+      refreshAdminState();
+    });
+  });
+  $('newSessionBtn').addEventListener('click', function () {
+    if (!confirm('Crear una nova sessió? La sessió actual es finalitzarà (les inscripcions es conserven a l\'historial).')) return;
+    KPE.callServer('_adminCreateSession', [password, '']).then(function (res) {
+      KPE.toast(res && res.ok ? 'Nova sessió creada!' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+      refreshAdminState();
+    });
+  });
+  $('endSessionBtn').addEventListener('click', function () {
+    if (!confirm('Finalitzar la sessió activa?')) return;
+    KPE.callServer('_adminEndSession', [password]).then(function (res) {
+      KPE.toast(res && res.ok ? 'Sessió finalitzada.' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+      refreshAdminState();
+    });
+  });
+  $('saveUrlBtn').addEventListener('click', function () {
+    KPE.callServer('_adminUpdateSettings', [password, { publicUrl: $('publicUrlInput').value.trim() }]).then(function (res) {
+      KPE.toast(res && res.ok ? 'URL desada.' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+    });
+  });
+  $('saveSettingsBtn').addEventListener('click', function () {
+    KPE.callServer('_adminUpdateSettings', [password, {
+      karaokeName: $('karaokeNameInput').value.trim(),
+      centerName: $('centerNameInput').value.trim(),
+      interval: $('intervalInput').value
+    }]).then(function (res) {
+      KPE.toast(res && res.ok ? 'Configuració desada.' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+      refreshAdminState();
+    });
+  });
+  $('openScreenBtn').addEventListener('click', function () {
+    window.open(window.location.pathname + '?view=screen', '_blank');
+  });
+  $('showQrBtn').addEventListener('click', function () {
+    var box = $('qrBox');
+    var show = box.style.display === 'none';
+    box.style.display = show ? 'block' : 'none';
+    if (show) {
+      var url = $('publicUrlInput').value.trim() || window.location.pathname.replace(/admin.*$/, '');
+      try {
+        QRCode.renderToCanvas($('adminQrCanvas'), url || 'KARAOKE EL PLA', 4);
+      } catch (err) {
+        KPE.toast('No s\'ha pogut generar el QR: ' + err.message, 'error');
+      }
+    }
+  });
+
+  /* ---- Eliminació de sessió ---- */
+  $('sessionsList').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-del-session]');
+    if (!btn) return;
+    deleteSessionId = btn.getAttribute('data-del-session');
+    $('delSessionInfo').textContent = 'Sessió: ' + btn.getAttribute('data-del-name');
+    $('deleteConfirmInput').value = '';
+    KPE.openModal('deleteSessionModal');
+  });
+  $('delCancel').addEventListener('click', function () { KPE.closeModal('deleteSessionModal'); });
+  $('delConfirm').addEventListener('click', function () {
+    if ($('deleteConfirmInput').value.trim() !== 'ELIMINA') {
+      KPE.toast('Escriu ELIMINA per confirmar.', 'error');
+      return;
+    }
+    KPE.callServer('_adminDeleteSession', [password, deleteSessionId, 'ELIMINA']).then(function (res) {
+      KPE.toast(res && res.ok ? 'Sessió eliminada.' : (res && res.error) || 'Error', res && res.ok ? 'success' : 'error');
+      if (res && res.ok) KPE.closeModal('deleteSessionModal');
+      refreshAdminState();
+    });
+  });
+
+  /* ---- Pestanyes ---- */
+  var tabs = [
+    { btn: 'tabQueue', panel: 'panelQueue' },
+    { btn: 'tabHistory', panel: 'panelHistory' },
+    { btn: 'tabSettings', panel: 'panelSettings' }
+  ];
+  tabs.forEach(function (t) {
+    $(t.btn).addEventListener('click', function () {
+      tabs.forEach(function (o) {
+        $(o.btn).setAttribute('aria-selected', o.btn === t.btn ? 'true' : 'false');
+        $(o.panel).classList.toggle('active', o.panel === t.panel);
+      });
+    });
+  });
+})();
+</script>

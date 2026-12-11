@@ -1,0 +1,17 @@
+# Arxius i carpetes que NO s'envien amb `clasp push` al projecte d'Apps Script.
+# Només cal que es publiquen els fitxers de src/ (codi del script i vistes HTML).
+
+node_modules/**
+tests/**
+.git/**
+.gitignore
+package.json
+package-lock.json
+README.md
+AGENTS.md
+.clasp.json
+.clasp.json.example
+.claspignore
+**/*.log
+**/.DS_Store
+**/Thumbs.db

@@ -1,0 +1,231 @@
+/**
+ * CommonJS.html — Utilitats compartides per a les tres vistes.
+ * API wrapper amb reintents, toasts, modals, polling amb pausa en pestanya oculta.
+ */
+<script>
+window.KPE = (function () {
+  'use strict';
+
+  /* ---- Detecció de mode local (mock) ---- */
+  var isLocal = typeof google === 'undefined' || !google.script || !google.script.run;
+
+  /* ---- API wrapper amb reintents progressius ---- */
+  function callServer(fnName, args, opts) {
+    opts = opts || {};
+    var maxAttempts = opts.maxAttempts || 3;
+    var timeoutMs = opts.timeoutMs || 20000;
+
+    function invoke(attempt) {
+      return new Promise(function (resolve, reject) {
+        if (isLocal && window.KPEMock) {
+          try {
+            var result = window.KPEMock[fnName].apply(null, args || []);
+            resolve(result);
+          } catch (e) { reject(e); }
+          return;
+        }
+        if (!isLocal) {
+          var runner = google.script.run
+            .withSuccessHandler(function (res) { resolve(res); })
+            .withFailureHandler(function (err) { reject(err); });
+          var timer = setTimeout(function () {
+            reject(new Error('Temps d\'espera exhaurit. Comprova la connexió.'));
+          }, timeoutMs);
+          // google.script.run no permet cancel·lar; el timer només rejecta.
+          runner[fnName].apply(runner, args || []);
+          // Neteja del timer quan resolgui (via resolve/reject idempotents).
+          var origResolve = resolve;
+          resolve = function (v) { clearTimeout(timer); origResolve(v); };
+          var origReject = reject;
+          reject = function (e) { clearTimeout(timer); origReject(e); };
+          return;
+        }
+        reject(new Error('Servidor no disponible.'));
+      });
+    }
+
+    function attemptWithRetry(n) {
+      return invoke(n).catch(function (err) {
+        var msg = String(err && err.message ? err.message : err);
+        var retryable = /temps d'espera|connexió|network|quota|temporar|timeout|busy/i.test(msg);
+        if (!retryable || n >= maxAttempts) throw err;
+        var delay = 400 * Math.pow(2, n - 1) + Math.floor(Math.random() * 300);
+        return new Promise(function (res) { setTimeout(res, delay); })
+          .then(function () { return attemptWithRetry(n + 1); });
+      });
+    }
+
+    return attemptWithRetry(1).then(function (res) {
+      setConnection(true);
+      return res;
+    }).catch(function (err) {
+      setConnection(false);
+      throw err;
+    });
+  }
+
+  /* ---- Indicador de connexió ---- */
+  var connEl = null;
+  var connLost = false;
+  function setConnection(online) {
+    if (!connEl) connEl = document.getElementById('connIndicator');
+    if (!connEl) return;
+    if (online) {
+      connLost = false;
+      connEl.classList.remove('show');
+    } else if (!connLost) {
+      connLost = true;
+      connEl.classList.add('show');
+    }
+  }
+
+  /* ---- Toasts ---- */
+  var toastWrap = null;
+  function toast(message, type, duration) {
+    type = type || 'info';
+    duration = duration || 4000;
+    if (!toastWrap) {
+      toastWrap = document.createElement('div');
+      toastWrap.className = 'toast-wrap';
+      toastWrap.setAttribute('aria-live', 'polite');
+      document.body.appendChild(toastWrap);
+    }
+    var icons = { success: '✓', error: '✕', info: 'ℹ' };
+    var el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.textContent = (icons[type] || '') + ' ' + message;
+    toastWrap.appendChild(el);
+    setTimeout(function () {
+      el.classList.add('leaving');
+      setTimeout(function () { el.remove(); }, 300);
+    }, duration);
+  }
+
+  /* ---- Modal ---- */
+  var lastFocused = null;
+  function openModal(overlayId) {
+    var overlay = document.getElementById(overlayId);
+    if (!overlay) return;
+    lastFocused = document.activeElement;
+    overlay.classList.add('open');
+    overlay.removeAttribute('aria-hidden');
+    var focusable = overlay.querySelector('input, button, select, textarea');
+    if (focusable) focusable.focus();
+    document.addEventListener('keydown', modalKeyHandler);
+  }
+  function closeModal(overlayId) {
+    var overlay = document.getElementById(overlayId);
+    if (!overlay) return;
+    overlay.classList.remove('open');
+    overlay.setAttribute('aria-hidden', 'true');
+    document.removeEventListener('keydown', modalKeyHandler);
+    if (lastFocused && lastFocused.focus) lastFocused.focus();
+  }
+  function modalKeyHandler(e) {
+    if (e.key === 'Escape') {
+      var open = document.querySelector('.modal-overlay.open');
+      if (open) closeModal(open.id);
+    }
+    if (e.key === 'Tab') {
+      var overlay = document.querySelector('.modal-overlay.open');
+      if (!overlay) return;
+      var focusables = overlay.querySelectorAll('button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      if (!focusables.length) return;
+      var first = focusables[0], last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  }
+
+  /* ---- Polling amb pausa en pestanya oculta ---- */
+  function createPoller(fn, intervalMs, opts) {
+    opts = opts || {};
+    var timer = null;
+    var running = false;
+    var jitter = opts.jitter || 0;
+
+    function schedule() {
+      var delay = intervalMs + (jitter ? Math.floor(Math.random() * jitter) : 0);
+      timer = setTimeout(tick, delay);
+    }
+    function tick() {
+      if (document.hidden) { schedule(); return; }
+      if (!running) { fn().then(schedule, schedule); }
+      else { schedule(); }
+    }
+    function start() {
+      if (timer) return;
+      running = true;
+      fn().then(schedule, schedule);
+    }
+    function stop() {
+      running = false;
+      if (timer) { clearTimeout(timer); timer = null; }
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && running) {
+        if (timer) { clearTimeout(timer); timer = null; }
+        schedule();
+      }
+    });
+    return { start: start, stop: stop };
+  }
+
+  /* ---- Formateig ---- */
+  function normalize(text) {
+    return String(text == null ? '' : text)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function formatTime(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (isNaN(d)) return '—';
+    function p(n) { return ('0' + n).slice(-2); }
+    return p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function formatDateTime(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (isNaN(d)) return '—';
+    function p(n) { return ('0' + n).slice(-2); }
+    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function formatElapsed(startIso, nowMs) {
+    if (!startIso) return '0:00';
+    var start = new Date(startIso).getTime();
+    if (isNaN(start)) return '0:00';
+    var diff = Math.max(0, Math.floor(((nowMs || Date.now()) - start) / 1000));
+    var m = Math.floor(diff / 60);
+    var s = diff % 60;
+    return m + ':' + ('0' + s).slice(-2);
+  }
+  function escapeHtml(text) {
+    return String(text == null ? '' : text)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function newRequestId() {
+    return 'req_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+  }
+
+  return {
+    isLocal: isLocal,
+    callServer: callServer,
+    toast: toast,
+    openModal: openModal,
+    closeModal: closeModal,
+    createPoller: createPoller,
+    normalize: normalize,
+    formatTime: formatTime,
+    formatDateTime: formatDateTime,
+    formatElapsed: formatElapsed,
+    escapeHtml: escapeHtml,
+    newRequestId: newRequestId,
+    setConnection: setConnection
+  };
+})();
+</script>

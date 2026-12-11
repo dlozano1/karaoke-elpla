@@ -1,0 +1,59 @@
+/**
+ * Screen.html — Pantalla de projecció (16:9) per a l'escenari/sala.
+ */
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pantalla — KARAOKE · EL PLA</title>
+  <?!= include('Styles'); ?>
+</head>
+<body class="screen-view">
+  <div id="connIndicator" class="conn-indicator" role="status">⚠ Connexió perduda — es mostra l'últim estat vàlid</div>
+
+  <div class="screen-wrap">
+    <header class="screen-header">
+      <span class="sh-title" id="screenTitle">KARAOKE · EL PLA</span>
+      <span class="badge-session" id="screenSession">Sessió: —</span>
+    </header>
+
+    <div class="screen-closed-banner" id="closedBanner" role="alert">
+      🔒 Les inscripcions estan tancades
+    </div>
+
+    <main class="screen-main">
+      <section class="screen-song" id="songArea" aria-live="polite">
+        <p class="ss-label">▶ Ara sona</p>
+        <h1 class="ss-title" id="songTitle">Carregant…</h1>
+        <p class="ss-artist" id="songArtist"></p>
+        <p class="ss-singers" id="songSingers"></p>
+      </section>
+
+      <aside class="screen-side">
+        <section class="screen-next" aria-label="Properes cançons">
+          <h3>⏭️ A continuació</h3>
+          <ol id="nextList"></ol>
+        </section>
+
+        <section class="screen-qr" aria-label="Codi QR d'inscripció">
+          <div class="qr-box">
+            <canvas id="qrCanvas" width="160" height="160" role="img" aria-label="Codi QR per accedir a les inscripcions"></canvas>
+          </div>
+          <p class="qr-text">
+            Escaneja el QR i apunta't a cantar!
+            <small id="qrUrlHint"></small>
+          </p>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <button type="button" class="btn-fullscreen" id="fullscreenBtn" aria-label="Pantalla completa">⛶ Pantalla completa</button>
+
+  <?!= include('CommonJS'); ?>
+  <?!= include('QRLibrary'); ?>
+  <?!= include('ScreenJS'); ?>
+</body>
+</html>

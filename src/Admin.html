@@ -1,0 +1,223 @@
+/**
+ * Admin.html — Zona d'administració (ordinador/tauleta).
+ */
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administració — KARAOKE · EL PLA</title>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <div id="connIndicator" class="conn-indicator" role="status">⚠ Connexió perduda — es mostra l'últim estat vàlid</div>
+
+  <!-- Pantalla d'inici de sessió -->
+  <div class="login-wrap" id="loginView">
+    <div class="login-card">
+      <div class="app-logo" aria-hidden="true">🎛️</div>
+      <h2>Administració</h2>
+      <p>KARAOKE · EL PLA — Institut Pla de l'Estany</p>
+      <form id="loginForm">
+        <label class="sr-only" for="passwordInput">Contrasenya d'administració</label>
+        <input type="password" id="passwordInput" class="input" placeholder="Contrasenya" autocomplete="current-password" required>
+        <button type="submit" class="btn btn-primary btn-block" id="loginBtn">Entrar</button>
+      </form>
+      <p class="hint" id="loginError" role="alert" style="color:#fca5a5;margin-top:12px;font-size:0.82rem;"></p>
+    </div>
+  </div>
+
+  <!-- Panell d'administració -->
+  <div class="admin-wrap" id="adminView" style="display:none">
+    <header class="app-header" style="border-radius:var(--radius);margin-bottom:20px;position:static">
+      <div class="app-logo" aria-hidden="true">🎛️</div>
+      <div class="app-title">
+        <h1>ADMIN · KARAOKE EL PLA</h1>
+        <p id="adminSessionName">Sessió: —</p>
+      </div>
+      <div class="header-badges">
+        <span class="badge" id="adminOpenBadge"><span class="dot" aria-hidden="true"></span><span id="adminOpenText">Inscripcions obertes</span></span>
+        <button type="button" class="btn btn-ghost btn-sm" id="logoutBtn">Surt</button>
+      </div>
+    </header>
+
+    <!-- Indicadors -->
+    <div class="stats-grid" id="statsGrid" aria-label="Indicadors">
+      <div class="stat-card"><div class="stat-value" id="statTotal">—</div><div class="stat-label">Inscripcions totals</div></div>
+      <div class="stat-card"><div class="stat-value" id="statPending">—</div><div class="stat-label">Pendents</div></div>
+      <div class="stat-card"><div class="stat-value" id="statCompleted">—</div><div class="stat-label">Completades</div></div>
+      <div class="stat-card"><div class="stat-value" id="statCancelled">—</div><div class="stat-label">Cancel·lades</div></div>
+      <div class="stat-card"><div class="stat-value" id="statCatalog">—</div><div class="stat-label">Cançons al catàleg</div></div>
+      <div class="stat-card"><div class="stat-value" id="statOpen">—</div><div class="stat-label">Inscripcions</div></div>
+    </div>
+
+    <!-- Cançó actual -->
+    <section class="current-card" aria-label="Control de la cançó actual">
+      <h3 id="currentTitle">Cap cançó sonant</h3>
+      <p class="cc-meta" id="currentMeta">Premeu «Següent cançó» per iniciar el karaoke.</p>
+      <p class="cc-elapsed" id="currentElapsed" aria-live="off">0:00</p>
+      <button type="button" class="btn-next" id="nextSongBtn">▶ SEGÜENT CANÇÓ</button>
+    </section>
+
+    <!-- Pestanyes -->
+    <div class="tabs" role="tablist" aria-label="Seccions d'administració">
+      <button class="tab-btn" role="tab" id="tabQueue" aria-selected="true" aria-controls="panelQueue">Cua</button>
+      <button class="tab-btn" role="tab" id="tabHistory" aria-selected="false" aria-controls="panelHistory">Historial</button>
+      <button class="tab-btn" role="tab" id="tabSettings" aria-selected="false" aria-controls="panelSettings">Configuració</button>
+    </div>
+
+    <!-- Panel: cua -->
+    <div class="tab-panel active" id="panelQueue" role="tabpanel" aria-labelledby="tabQueue">
+      <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+        <button type="button" class="btn btn-primary btn-sm" id="addManualBtn">➕ Afegir inscripció manual</button>
+      </div>
+      <div id="queueList" aria-label="Cua d'espera"></div>
+      <p class="hint" style="color:var(--text-dim);font-size:0.78rem;margin-top:10px">
+        💡 Arrossega les targetes per reordenar-les, o fes servir els botons ↑ ↓ ⤒ ⤓ (també funciona al mòbil).
+      </p>
+    </div>
+
+    <!-- Panel: historial -->
+    <div class="tab-panel" id="panelHistory" role="tabpanel" aria-labelledby="tabHistory">
+      <div class="catalog-toolbar">
+        <label class="sr-only" for="histStatus">Filtrar per estat</label>
+        <select id="histStatus" class="select">
+          <option value="">Tots els estats</option>
+          <option value="PENDENT">Pendents</option>
+          <option value="SONANT">Sonant</option>
+          <option value="COMPLETADA">Completades</option>
+          <option value="CANCEL·LADA">Cancel·lades</option>
+        </select>
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <label class="sr-only" for="histParticipant">Filtrar per participant</label>
+          <input type="search" id="histParticipant" class="input" placeholder="Filtrar per participant…">
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="exportCsvBtn">⬇ Exporta CSV</button>
+      </div>
+      <div id="historyList"></div>
+    </div>
+
+    <!-- Panel: configuració -->
+    <div class="tab-panel" id="panelSettings" role="tabpanel" aria-labelledby="tabSettings">
+      <div class="settings-grid">
+        <div class="settings-card">
+          <h4>🎚️ Inscripcions</h4>
+          <div class="switch-row">
+            <span>Inscripcions obertes</span>
+            <span class="switch">
+              <input type="checkbox" id="openSwitch" checked aria-label="Obrir o tancar inscripcions">
+              <span class="slider"></span>
+            </span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm btn-block" id="refreshCatalogBtn">🔄 Actualitzar catàleg</button>
+        </div>
+
+        <div class="settings-card">
+          <h4>📅 Sessions</h4>
+          <div class="field">
+            <label for="sessionNameInput">Nom de la sessió activa</label>
+            <input type="text" id="sessionNameInput" class="input" maxlength="80">
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-ghost btn-sm" id="renameSessionBtn">Canviar nom</button>
+            <button type="button" class="btn btn-primary btn-sm" id="newSessionBtn">✨ Nova sessió</button>
+            <button type="button" class="btn btn-danger btn-sm" id="endSessionBtn">🛑 Finalitzar sessió</button>
+          </div>
+          <div id="sessionsList" style="margin-top:14px"></div>
+        </div>
+
+        <div class="settings-card">
+          <h4>🖥️ Pantalla i accés</h4>
+          <div class="field">
+            <label for="publicUrlInput">URL pública (per al QR)</label>
+            <input type="url" id="publicUrlInput" class="input" placeholder="https://script.google.com/macros/s/…/exec">
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-ghost btn-sm" id="saveUrlBtn">Desar URL</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="openScreenBtn">📽️ Obrir projecció</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="showQrBtn">🔲 Codi QR</button>
+          </div>
+          <div id="qrBox" style="margin-top:14px;text-align:center;display:none">
+            <div style="background:#fff;border-radius:12px;padding:10px;display:inline-block;width:180px;height:180px">
+              <canvas id="adminQrCanvas" width="160" height="160" style="width:100%;height:100%;image-rendering:pixelated"></canvas>
+            </div>
+            <p style="font-size:0.75rem;color:var(--text-dim);margin-top:6px">Escaneja per accedir a les inscripcions</p>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <h4>⚙️ Noms i interval</h4>
+          <div class="field">
+            <label for="karaokeNameInput">Nom del karaoke</label>
+            <input type="text" id="karaokeNameInput" class="input" maxlength="80">
+          </div>
+          <div class="field">
+            <label for="centerNameInput">Nom del centre</label>
+            <input type="text" id="centerNameInput" class="input" maxlength="120">
+          </div>
+          <div class="field">
+            <label for="intervalInput">Interval d'actualització pública (s)</label>
+            <input type="number" id="intervalInput" class="input" min="3" max="120" value="10">
+          </div>
+          <button type="button" class="btn btn-primary btn-sm btn-block" id="saveSettingsBtn">Desar configuració</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: inscripció manual -->
+  <div class="modal-overlay" id="manualModal" role="dialog" aria-modal="true" aria-labelledby="manualTitle" aria-hidden="true">
+    <div class="modal">
+      <h3 id="manualTitle">Afegir inscripció manual</h3>
+      <p class="modal-artist">Cerca la cançó i escriu qui cantarà.</p>
+      <div class="search-box" style="margin-bottom:10px">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <label class="sr-only" for="manualSearch">Cerca cançó</label>
+        <input type="search" id="manualSearch" class="input" placeholder="Cerca artista o títol…" autocomplete="off">
+      </div>
+      <div id="manualSongList" style="max-height:220px;overflow-y:auto;margin-bottom:12px"></div>
+      <label for="manualParticipants">Participants <span aria-hidden="true">*</span></label>
+      <input type="text" id="manualParticipants" class="input" maxlength="120" placeholder="Noms de qui cantarà">
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="manualCancel">Cancel·la</button>
+        <button type="button" class="btn btn-primary" id="manualSubmit">Afegir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: editar participants -->
+  <div class="modal-overlay" id="editModal" role="dialog" aria-modal="true" aria-labelledby="editTitle" aria-hidden="true">
+    <div class="modal">
+      <h3 id="editTitle">Editar participants</h3>
+      <p class="modal-artist" id="editSongInfo">—</p>
+      <label for="editParticipants">Nom dels participants</label>
+      <input type="text" id="editParticipants" class="input" maxlength="120">
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="editCancel">Cancel·la</button>
+        <button type="button" class="btn btn-primary" id="editSubmit">Desar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: eliminació de sessió -->
+  <div class="modal-overlay" id="deleteSessionModal" role="dialog" aria-modal="true" aria-labelledby="delTitle" aria-hidden="true">
+    <div class="modal">
+      <h3 id="delTitle">Eliminar sessió</h3>
+      <p class="modal-artist" id="delSessionInfo">—</p>
+      <p class="hint">Aquesta acció eliminarà la sessió i totes les seves inscripcions de l'historial. Escriu <strong>ELIMINA</strong> per confirmar.</p>
+      <label for="deleteConfirmInput" class="sr-only">Escriu ELIMINA per confirmar</label>
+      <input type="text" id="deleteConfirmInput" class="input" placeholder="ELIMINA" autocomplete="off">
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="delCancel">Cancel·la</button>
+        <button type="button" class="btn btn-danger" id="delConfirm">Eliminar</button>
+      </div>
+    </div>
+  </div>
+
+  <?!= include('CommonJS'); ?>
+  <?!= include('QRLibrary'); ?>
+  <?!= include('AdminJS'); ?>
+</body>
+</html>

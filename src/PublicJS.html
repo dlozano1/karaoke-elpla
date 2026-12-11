@@ -1,0 +1,286 @@
+/**
+ * PublicJS.html — Lògica de la vista pública.
+ * Catàleg carregat una sola vegada; estat de la cua amb polling (10 s + jitter).
+ */
+<script>
+(function () {
+  'use strict';
+
+  var PAGE_SIZE = 30;
+  var catalog = [];
+  var filtered = [];
+  var visibleCount = 0;
+  var selectedSong = null;
+  var submitting = false;
+  var lastRequestId = null;
+  var inscriptionsOpen = true;
+  var currentSongId = null;
+
+  var els = {
+    nowPlaying: document.getElementById('nowPlaying'),
+    nextList: document.getElementById('nextList'),
+    searchInput: document.getElementById('searchInput'),
+    artistFilter: document.getElementById('artistFilter'),
+    sortSelect: document.getElementById('sortSelect'),
+    clearFilters: document.getElementById('clearFilters'),
+    catalogCount: document.getElementById('catalogCount'),
+    catalogMeta: document.getElementById('catalogMeta'),
+    songGrid: document.getElementById('songGrid'),
+    loadMore: document.getElementById('loadMore'),
+    openBadge: document.getElementById('openBadge'),
+    openBadgeText: document.getElementById('openBadgeText'),
+    sessionBadge: document.getElementById('sessionBadge'),
+    signupModal: document.getElementById('signupModal'),
+    signupForm: document.getElementById('signupForm'),
+    signupSongInfo: document.getElementById('signupSongInfo'),
+    participantsInput: document.getElementById('participantsInput'),
+    signupSubmit: document.getElementById('signupSubmit'),
+    signupCancel: document.getElementById('signupCancel')
+  };
+
+  /* ---- Cançó actual + properes (polling) ---- */
+  function renderNowPlaying(state) {
+    var c = state.current;
+    if (!c) {
+      els.nowPlaying.className = 'now-playing empty';
+      els.nowPlaying.innerHTML =
+        '<p>🎶 ' + (state.counts && state.counts.pending > 0
+          ? 'El karaoke començarà aviat…'
+          : 'Encara no sona cap cançó. Apunta-te al catàleg!') + '</p>';
+      return;
+    }
+    els.nowPlaying.className = 'now-playing';
+    els.nowPlaying.innerHTML =
+      '<span class="label-ara-sona"><span aria-hidden="true">▶</span> ARA SONA</span>' +
+      '<h2>' + KPE.escapeHtml(c.title) + '</h2>' +
+      '<p class="artist">' + KPE.escapeHtml(c.artist) + '</p>' +
+      '<p class="singers"><span aria-hidden="true">🎤</span> ' + KPE.escapeHtml(c.participants) + '</p>' +
+      '<div class="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>';
+  }
+
+  function renderNext(state) {
+    var next = state.next || [];
+    if (!next.length) {
+      els.nextList.innerHTML = '<li class="empty-state">La cua està buida. Sigues el primer/la primera!</li>';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < next.length; i++) {
+      var s = next[i];
+      html +=
+        '<li class="queue-item">' +
+          '<span class="queue-pos" aria-label="Posició ' + (i + 1) + '">' + (i + 1) + '</span>' +
+          '<span class="queue-info">' +
+            '<span class="q-title">' + KPE.escapeHtml(s.title) + '</span>' +
+            '<span class="q-artist">' + KPE.escapeHtml(s.artist) + '</span>' +
+            '<span class="q-singers">🎤 ' + KPE.escapeHtml(s.participants) + '</span>' +
+          '</span>' +
+        '</li>';
+    }
+    els.nextList.innerHTML = html;
+  }
+
+  function refreshState() {
+    return KPE.callServer('getPublicState', [], { maxAttempts: 2 }).then(function (res) {
+      if (!res || !res.ok) return;
+      renderNowPlaying(res);
+      renderNext(res);
+      inscriptionsOpen = !!res.open;
+      currentSongId = res.current ? res.current.id : null;
+      els.openBadge.className = 'badge' + (inscriptionsOpen ? '' : ' closed');
+      els.openBadgeText.textContent = inscriptionsOpen ? 'Karaoke actiu' : 'Inscripcions tancades';
+      els.sessionBadge.textContent = 'Sessió: ' + (res.sessionName || '—');
+      updateSignupButtons();
+    }).catch(function () { /* manté l'últim estat vàlid */ });
+  }
+
+  /* ---- Catàleg ---- */
+  function loadCatalog() {
+    return KPE.callServer('getCatalog', [], { maxAttempts: 3 }).then(function (res) {
+      if (!res || !res.ok) throw new Error(res && res.error || 'Error del catàleg');
+      catalog = res.songs || [];
+      els.catalogCount.textContent = catalog.length + ' cançons disponibles';
+      buildArtistFilter();
+      applyFilters();
+    }).catch(function (err) {
+      els.songGrid.innerHTML = '<li class="empty-state">No s\'ha pogut carregar el catàleg. ' +
+        KPE.escapeHtml(err.message || '') + '</li>';
+    });
+  }
+
+  function buildArtistFilter() {
+    var artists = {};
+    for (var i = 0; i < catalog.length; i++) {
+      var a = catalog[i].artist;
+      artists[a] = true;
+    }
+    var sorted = Object.keys(artists).sort(function (x, y) {
+      return KPE.normalize(x).localeCompare(KPE.normalize(y), 'ca');
+    });
+    var current = els.artistFilter.value;
+    var html = '<option value="">Tots els artistes</option>';
+    for (var j = 0; j < sorted.length; j++) {
+      html += '<option value="' + KPE.escapeHtml(sorted[j]) + '">' + KPE.escapeHtml(sorted[j]) + '</option>';
+    }
+    els.artistFilter.innerHTML = html;
+    if (current && artists[current]) els.artistFilter.value = current;
+  }
+
+  function applyFilters() {
+    var q = KPE.normalize(els.searchInput.value);
+    var artist = els.artistFilter.value;
+    var sort = els.sortSelect.value;
+
+    filtered = catalog.filter(function (s) {
+      if (artist && s.artist !== artist) return false;
+      if (!q) return true;
+      return KPE.normalize(s.artist).indexOf(q) !== -1 || KPE.normalize(s.title).indexOf(q) !== -1;
+    });
+
+    filtered.sort(function (a, b) {
+      var r = sort === 'title'
+        ? KPE.normalize(a.title).localeCompare(KPE.normalize(b.title), 'ca')
+        : KPE.normalize(a.artist).localeCompare(KPE.normalize(b.artist), 'ca');
+      if (r !== 0) return r;
+      return KPE.normalize(a.title).localeCompare(KPE.normalize(b.title), 'ca');
+    });
+
+    visibleCount = Math.min(PAGE_SIZE, filtered.length);
+    renderGrid();
+    updateMeta();
+  }
+
+  function renderGrid() {
+    var html = '';
+    for (var i = 0; i < visibleCount; i++) {
+      var s = filtered[i];
+      html +=
+        '<li class="song-card">' +
+          '<span class="sc-artist">' + KPE.escapeHtml(s.artist) + '</span>' +
+          '<span class="sc-title">' + KPE.escapeHtml(s.title) + '</span>' +
+          '<button type="button" class="btn btn-primary btn-sm btn-block" data-song-id="' + KPE.escapeHtml(s.id) + '"' +
+            (inscriptionsOpen ? '' : ' disabled aria-disabled="true"') + '>🎤 Vull cantar</button>' +
+        '</li>';
+    }
+    if (!filtered.length) {
+      html = '<li class="empty-state">No s\'han trobat cançons amb aquests filtres. Prova una cerca diferent.</li>';
+    }
+    els.songGrid.innerHTML = html;
+    els.loadMore.style.display = visibleCount < filtered.length ? 'inline-flex' : 'none';
+    els.loadMore.textContent = 'Carrega més cançons (' + (filtered.length - visibleCount) + ')';
+  }
+
+  function updateMeta() {
+    els.catalogMeta.textContent = filtered.length
+      ? 'Mostrant ' + visibleCount + ' de ' + filtered.length + ' cançons' +
+        (els.searchInput.value || els.artistFilter.value ? ' (filtres actius)' : '')
+      : '';
+  }
+
+  function updateSignupButtons() {
+    var buttons = els.songGrid.querySelectorAll('button[data-song-id]');
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].disabled = !inscriptionsOpen;
+      if (!inscriptionsOpen) buttons[i].setAttribute('aria-disabled', 'true');
+      else buttons[i].removeAttribute('aria-disabled');
+    }
+  }
+
+  /* ---- Modal d'inscripció ---- */
+  function openSignup(songId) {
+    if (!inscriptionsOpen) {
+      KPE.toast('Les inscripcions estan tancades.', 'error');
+      return;
+    }
+    var song = null;
+    for (var i = 0; i < catalog.length; i++) {
+      if (catalog[i].id === songId) { song = catalog[i]; break; }
+    }
+    if (!song) { KPE.toast('Cançó no trobada al catàleg.', 'error'); return; }
+    selectedSong = song;
+    lastRequestId = KPE.newRequestId();
+    els.signupSongInfo.textContent = song.title + ' — ' + song.artist;
+    els.participantsInput.value = '';
+    els.signupSubmit.disabled = false;
+    els.signupSubmit.textContent = '🎤 Apunta\'m a cantar!';
+    KPE.openModal('signupModal');
+  }
+
+  function submitSignup(e) {
+    e.preventDefault();
+    if (submitting || !selectedSong) return;
+    var participants = els.participantsInput.value.replace(/\s+/g, ' ').trim();
+    if (participants.length < 2) {
+      KPE.toast('Escriu el nom o noms de qui cantarà.', 'error');
+      els.participantsInput.focus();
+      return;
+    }
+    submitting = true;
+    els.signupSubmit.disabled = true;
+    els.signupSubmit.textContent = 'Enviant…';
+
+    KPE.callServer('registerSong', [lastRequestId, selectedSong.id, participants], { maxAttempts: 2 })
+      .then(function (res) {
+        submitting = false;
+        if (!res || !res.ok) {
+          els.signupSubmit.disabled = false;
+          els.signupSubmit.textContent = '🎤 Apunta\'m a cantar!';
+          KPE.toast((res && res.error) || 'No s\'ha pogut registrar la inscripció.', 'error');
+          if (res && res.code === 'CLOSED') {
+            inscriptionsOpen = false;
+            updateSignupButtons();
+            KPE.closeModal('signupModal');
+          }
+          return;
+        }
+        KPE.closeModal('signupModal');
+        var posMsg = res.duplicate
+          ? 'Ja estaves a la cua!'
+          : '¡Apuntat! Ocupes la posició ' + res.position + ' de la cua.';
+        KPE.toast(posMsg, 'success', 6000);
+        refreshState();
+      })
+      .catch(function (err) {
+        submitting = false;
+        els.signupSubmit.disabled = false;
+        els.signupSubmit.textContent = '🎤 Apunta\'m a cantar!';
+        KPE.toast('Error de connexió: ' + (err.message || 'torna-ho a provar'), 'error');
+      });
+  }
+
+  /* ---- Esdeveniments ---- */
+  els.songGrid.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-song-id]');
+    if (btn && !btn.disabled) openSignup(btn.getAttribute('data-song-id'));
+  });
+  els.loadMore.addEventListener('click', function () {
+    visibleCount = Math.min(visibleCount + PAGE_SIZE, filtered.length);
+    renderGrid();
+    updateMeta();
+  });
+  var searchDebounce = null;
+  els.searchInput.addEventListener('input', function () {
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(applyFilters, 150);
+  });
+  els.artistFilter.addEventListener('change', applyFilters);
+  els.sortSelect.addEventListener('change', applyFilters);
+  els.clearFilters.addEventListener('click', function () {
+    els.searchInput.value = '';
+    els.artistFilter.value = '';
+    els.sortSelect.value = 'artist';
+    applyFilters();
+  });
+  els.signupForm.addEventListener('submit', submitSignup);
+  els.signupCancel.addEventListener('click', function () { KPE.closeModal('signupModal'); });
+  els.signupModal.addEventListener('click', function (e) {
+    if (e.target === els.signupModal) KPE.closeModal('signupModal');
+  });
+
+  /* ---- Arrencada ---- */
+  loadCatalog();
+  refreshState();
+  var poller = KPE.createPoller(refreshState, 10000, { jitter: 2500 });
+  poller.start();
+})();
+</script>

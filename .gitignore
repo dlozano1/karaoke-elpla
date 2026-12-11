@@ -1,0 +1,14 @@
+# Dependències de Node (només per a proves locals)
+node_modules/
+
+# Configuració local de Clasp (conté l'scriptId real; no es puja al repositori)
+.clasp.json
+
+# Arxius d'editor / sistema
+*.log
+.DS_Store
+Thumbs.db
+
+# Blocs de l'editor
+.vscode/
+.idea/

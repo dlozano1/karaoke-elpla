@@ -1,0 +1,99 @@
+/**
+ * ScreenJS.html — Lògica de la pantalla de projecció.
+ * Polling cada 5 s; QR generat localment; animacions suaus en canvi de cançó.
+ */
+<script>
+(function () {
+  'use strict';
+
+  var lastSongId = null;
+  var qrRenderedFor = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  function renderState(res) {
+    if (!res || !res.ok) return;
+
+    $('screenTitle').textContent = res.karaokeName || 'KARAOKE · EL PLA';
+    $('screenSession').textContent = 'Sessió: ' + (res.sessionName || '—');
+    $('closedBanner').classList.toggle('show', !res.open);
+
+    var c = res.current;
+    var area = $('songArea');
+    if (c) {
+      if (c.id !== lastSongId) {
+        lastSongId = c.id;
+        $('songTitle').textContent = c.title;
+        $('songArtist').textContent = c.artist;
+        $('songSingers').textContent = '🎤 ' + c.participants;
+        // Reinicia l'animació de canvi
+        area.classList.remove('swap');
+        void area.offsetWidth;
+        area.classList.add('swap');
+      }
+    } else {
+      lastSongId = null;
+      $('songTitle').textContent = (res.counts && res.counts.pending > 0)
+        ? 'El karaoke comença aviat…'
+        : '🎶 KARAOKE · EL PLA';
+      $('songArtist').textContent = "Institut Pla de l'Estany";
+      $('songSingers').textContent = 'Escaneja el QR i apunta\'t a cantar!';
+    }
+
+    var next = res.next || [];
+    var html = '';
+    if (!next.length) {
+      html = '<li><span class="sn-info"><span class="sn-title" style="color:var(--text-dim)">La cua està buida</span></span></li>';
+    } else {
+      for (var i = 0; i < next.length; i++) {
+        var s = next[i];
+        html +=
+          '<li>' +
+            '<span class="sn-pos">' + (i + 1) + '</span>' +
+            '<span class="sn-info">' +
+              '<span class="sn-title">' + KPE.escapeHtml(s.title) + '</span>' +
+              '<span class="sn-meta">' + KPE.escapeHtml(s.artist) + ' · 🎤 ' + KPE.escapeHtml(s.participants) + '</span>' +
+            '</span>' +
+          '</li>';
+      }
+    }
+    $('nextList').innerHTML = html;
+
+    renderQr(res.publicUrl);
+  }
+
+  function renderQr(publicUrl) {
+    var url = publicUrl || window.location.pathname.replace(/screen.*$/, '');
+    if (!url || url === qrRenderedFor) return;
+    qrRenderedFor = url;
+    try {
+      QRCode.renderToCanvas($('qrCanvas'), url, 4);
+      $('qrUrlHint').textContent = url.length > 60 ? url.slice(0, 57) + '…' : url;
+    } catch (err) {
+      $('qrUrlHint').textContent = 'Configura la URL pública a l\'admin';
+    }
+  }
+
+  function refresh() {
+    return KPE.callServer('getPublicState', [], { maxAttempts: 2 }).then(function (res) {
+      renderState(res);
+    }).catch(function () { /* manté l'últim estat vàlid */ });
+  }
+
+  /* ---- Pantalla completa ---- */
+  $('fullscreenBtn').addEventListener('click', function () {
+    if (!document.fullscreenElement) {
+      var el = document.documentElement;
+      var req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (req) req.call(el).catch(function () { /* ignorat */ });
+    } else {
+      var exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (exit) exit.call(document).catch(function () { /* ignorat */ });
+    }
+  });
+
+  /* ---- Arrencada ---- */
+  refresh();
+  KPE.createPoller(refresh, 5000).start();
+})();
+</script>
