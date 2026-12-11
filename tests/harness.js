@@ -26,7 +26,7 @@ const GS_FILES = [
   'Sessions.gs',
   'Queue.gs',
   'Security.gs',
-  'Admin.gs'
+  'AdminBackend.gs'
 ];
 
 /**

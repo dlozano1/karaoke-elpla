@@ -37,7 +37,7 @@ src/                  ← ÚNICAMENT això es publica amb clasp push (rootDir)
   Sessions.gs         Cicle de vida de sessions (patró lock/unlock)
   Queue.gs            API de cua (inscripcions, cançó actual, reordenació)
   Security.gs         _checkAdmin (temporització constant + limitació)
-  Admin.gs            Funcions admin (sessions, CSV, prova de càrrega)
+  AdminBackend.gs     Funcions admin (sessions, CSV, prova de càrrega)
   Security/HTML:
   Index.html  Admin.html  Screen.html      Plantilles de les tres vistes
   Styles.html  CommonJS.html               Disseny + llibreria JS compartida

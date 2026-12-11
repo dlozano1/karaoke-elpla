@@ -1,5 +1,6 @@
 /**
- * Admin.gs — Funcions d'administració amb validació d'autorització.
+ * AdminBackend.gs — Funcions d'administració amb validació d'autorització.
+ * (Renomat des d'Admin.gs perquè Apps Script no permet Admin.gs + Admin.html.)
  * Totes comproven la contrasenya (desada a PropertiesService) abans d'actuar.
  */
 

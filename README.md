@@ -358,7 +358,7 @@ karaoke-elpla/
 │   ├── Sessions.gs         Sessions (lock/unlock)
 │   ├── Queue.gs            API de cua
 │   ├── Security.gs         _checkAdmin + limitació
-│   ├── Admin.gs            Funcions admin
+│   ├── AdminBackend.gs     Funcions admin
 │   ├── Index.html          Vista pública
 │   ├── Admin.html          Vista admin
 │   ├── Screen.html         Vista de projecció
