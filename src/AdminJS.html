@@ -443,7 +443,8 @@
     });
   });
   $('openScreenBtn').addEventListener('click', function () {
-    window.open(window.location.pathname + '?view=screen', '_blank');
+    var baseUrl = (state && state.publicUrl) ? state.publicUrl : (window.location.origin + window.location.pathname);
+    window.open(baseUrl + '?view=screen', '_blank');
   });
   $('showQrBtn').addEventListener('click', function () {
     var box = $('qrBox');

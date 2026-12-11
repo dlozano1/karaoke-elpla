@@ -331,6 +331,7 @@ function _adminGetState(password) {
       centerName: config.NOM_CENTRE,
       open: String(config.INSCRIPCIONS_OBERTES).toUpperCase() === 'SI',
       interval: Number(config.INTERVAL_ACTUALITZACIO) || 10,
+      publicUrl: _getPublicUrl(),
       current: _currentOf(rows),
       pending: pending.map(_publicRow),
       completed: completed.map(_publicRow),
