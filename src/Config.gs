@@ -67,11 +67,5 @@ function _setAdminPassword(password) {
 
 /** URL pública de l'aplicació web (s'omple en desplegar). */
 function _getPublicUrl() {
-  var url = _getConfig('URL_PUBLICA');
-  if (url) return url;
-  try {
-    return ScriptApp.getScriptId() ? '' : '';
-  } catch (e) {
-    return '';
-  }
+  return _getConfig('URL_PUBLICA');
 }

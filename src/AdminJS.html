@@ -450,7 +450,7 @@
     var show = box.style.display === 'none';
     box.style.display = show ? 'block' : 'none';
     if (show) {
-      var url = $('publicUrlInput').value.trim() || window.location.pathname.replace(/admin.*$/, '');
+      var url = $('publicUrlInput').value.trim() || (window.location.origin + window.location.pathname);
       try {
         QRCode.renderToCanvas($('adminQrCanvas'), url || 'KARAOKE EL PLA', 4);
       } catch (err) {

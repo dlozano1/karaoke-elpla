@@ -717,6 +717,43 @@ test('el poller no crida fn() quan la pestanya està oculta', () => {
   assert.strictEqual(calls, 1, 'continua en pausa mentre la pestanya sigui oculta');
 });
 
+test('el poller respecta l\'interval dinàmic via getInterval', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'CommonJS.html'), 'utf8');
+  const m = src.match(/<script>([\s\S]*?)<\/script>/);
+  const timers = new Map();
+  const delays = [];
+  let seq = 0;
+  const sandbox = {
+    window: {},
+    document: {
+      hidden: false,
+      getElementById: function () { return null; },
+      addEventListener: function () {}
+    },
+    setTimeout: function (fn, delay) { delays.push(delay); const id = ++seq; timers.set(id, fn); return id; },
+    clearTimeout: function (id) { timers.delete(id); }
+  };
+  vm.runInNewContext(m[1], sandbox);
+
+  let intervalMs = 10000;
+  const fn = function () { return { then: function (ok) { ok(); } }; };
+  const poller = sandbox.window.KPE.createPoller(fn, 10000, {
+    getInterval: function () { return intervalMs; }
+  });
+  poller.start();
+  assert.strictEqual(delays[delays.length - 1], 10000, 'el primer cicle usa l\'interval inicial');
+
+  intervalMs = 30000;
+  firePending(timers); // tick → fn() → schedule() amb el nou interval
+  assert.strictEqual(delays[delays.length - 1], 30000, 'el següent cicle usa l\'interval actualitzat');
+
+  // Valor invàlid → cau a l'interval base (seguretat)
+  intervalMs = 10;
+  firePending(timers);
+  assert.strictEqual(delays[delays.length - 1], 10000, 'un interval < 1 s cau a l\'interval base');
+  poller.stop();
+});
+
 /* ================================================================== */
 /* Resum                                                              */
 /* ================================================================== */

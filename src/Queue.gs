@@ -130,7 +130,7 @@ function getPublicState() {
       sessionId: sessionId,
       open: String(config.INSCRIPCIONS_OBERTES).toUpperCase() === 'SI',
       interval: Number(config.INTERVAL_ACTUALITZACIO) || 10,
-      publicUrl: config.URL_PUBLICA || '',
+      publicUrl: _getPublicUrl(),
       current: current,
       next: next,
       counts: { total: rows.length, pending: pending.length, completed: completed, cancelled: cancelled },

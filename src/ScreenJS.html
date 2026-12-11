@@ -61,7 +61,7 @@
   }
 
   function renderQr(publicUrl) {
-    var url = publicUrl || window.location.pathname.replace(/screen.*$/, '');
+    var url = publicUrl || (window.location.origin + window.location.pathname);
     if (!url || url === qrRenderedFor) return;
     qrRenderedFor = url;
     try {

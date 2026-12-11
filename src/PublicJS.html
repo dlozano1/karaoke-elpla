@@ -13,6 +13,7 @@
   var lastRequestId = null;
   var inscriptionsOpen = true;
   var currentSongId = null;
+  var publicIntervalSec = 10; // interval de polling públic (s), el fixa l'admin
 
   var els = {
     nowPlaying: document.getElementById('nowPlaying'),
@@ -81,6 +82,7 @@
   function refreshState() {
     return KPE.callServer('getPublicState', [], { maxAttempts: 2 }).then(function (res) {
       if (!res || !res.ok) return;
+      if (res.interval) publicIntervalSec = res.interval;
       renderNowPlaying(res);
       renderNext(res);
       inscriptionsOpen = !!res.open;
@@ -278,7 +280,10 @@
   /* ---- Arrencada ---- */
   loadCatalog();
   refreshState();
-  var poller = KPE.createPoller(refreshState, 10000, { jitter: 2500 });
+  var poller = KPE.createPoller(refreshState, 10000, {
+    jitter: 2500,
+    getInterval: function () { return publicIntervalSec * 1000; }
+  });
   poller.start();
 })();
 </script>

@@ -141,10 +141,16 @@ window.KPE = (function () {
     var timer = null;
     var running = false;
     var jitter = opts.jitter || 0;
+    var getInterval = typeof opts.getInterval === 'function' ? opts.getInterval : null;
 
+    function currentInterval() {
+      if (!getInterval) return intervalMs;
+      var v = Number(getInterval());
+      return (v >= 1000) ? v : intervalMs; // seguretat: mai per sota d'1 s
+    }
     function schedule() {
       if (!running) return; // no reprogramar si s'ha aturat mentrestant
-      var delay = intervalMs + (jitter ? Math.floor(Math.random() * jitter) : 0);
+      var delay = currentInterval() + (jitter ? Math.floor(Math.random() * jitter) : 0);
       timer = setTimeout(tick, delay);
     }
     function tick() {
